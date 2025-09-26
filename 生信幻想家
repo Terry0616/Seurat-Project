@@ -1,0 +1,1093 @@
+1、R包的安装
+
+#安装这些包，加载
+library(rjson)
+library(limma)   
+library(GEOquery) 
+library(stringr)
+library(survival)
+library(glmnet)
+library(survminer)
+library(timeROC)
+library(data.table)
+library(ggpubr)
+library(dplyr)
+library(patchwork)
+library(Matrix)
+library(readr)
+library(tibble)
+library(ggplot2)
+library(tidyverse) 
+library(future)
+library(pheatmap)
+library(msigdbr)
+library(clusterProfiler)
+library(devtools)
+library(Seurat)
+library(glmGamPoi)
+library(SingleR)
+library(harmony)
+library(DoubletFinder)
+library(copykat)
+library(GSVA)
+library(AUCell)
+library(monocle)
+library(CellChat)
+library(SCENIC)
+library(RColorBrewer)
+library(hdf5r)
+
+2、数据层级结构与类型
+
+#加载
+library(Seurat)
+
+#工作目录
+setwd("F:/4scRNA/1code/2Seurat")
+
+#读入
+pbmc = readRDS("1pbmc.rds")
+
+#要把Seurat对象，当做一个数据库，包含多种数据
+#其中，最重要的就是包含了多个表达矩阵和细胞注释信息（类似于临床信息）
+#当需要用到表达矩阵或细胞注释信息时，会使用默认信息
+#不想要使用默认信息，就必须指定或修改默认信息
+
+#用@,$符号依次取下层，也可以[[]]
+
+#assays 储存着表达矩阵
+#counts 存储原始数据，是稀疏矩阵
+#data 存储Normalize() 规范化的data
+#scale.data 存储 ScaleData()缩放后的data
+#SCT 储存SCT标准化之后的data
+
+#meta.data中储存着细胞注释信息（类似于临床信息）
+
+#active.assay 储存着默认的矩阵名
+
+#active.ident 储存着默认的细胞注释信息（类似于临床信息）
+
+dim(pbmc)
+#获取表达矩阵
+a = as.matrix(GetAssayData(object = pbmc@assays$RNA, layer = "counts")[1:20,1:20])
+#或者用slot表示layer
+b = as.matrix(GetAssayData(object = pbmc@assays$RNA, layer = "data")[1:20,1:20])
+c = as.matrix(GetAssayData(object = pbmc@assays$SCT, layer = "counts")[1:20,1:20])
+d = as.matrix(GetAssayData(object = pbmc@assays$SCT, layer = "data")[1:20,1:20])
+
+#修改默认的表达矩阵
+DefaultAssay(pbmc)
+#DefaultAssay(pbmc) = "RNA"
+e = as.matrix(GetAssayData(object = pbmc)[1:20,1:20])
+
+table(d == e)
+
+#获取细胞注释信息（类似于临床信息）
+f = pbmc@meta.data
+
+table(pbmc@meta.data$orig.ident)
+colnames(pbmc@meta.data)
+
+#修改默认的细胞注释信息
+Idents(pbmc)
+#Idents(pbmc) = "nCount_RNA"
+
+#总之，要把Seurat对象，当做一个数据库，包含多种数据
+#其中，最重要的就是包含了多个表达矩阵和细胞注释信息（类似于临床信息）
+#当需要用到表达矩阵或细胞注释信息时，会使用默认信息
+#不想要使用默认信息，就必须指定或修改默认信息
+
+3、数据读取
+
+
+
+#加载
+library(Seurat)
+library(data.table)
+library(stringr)
+library(tibble)
+
+#工作目录
+setwd("F:/4scRNA/1code/3Read")
+
+#####1.matrix.mtx、genes.tsv和barcodes.tsv####
+
+#目录
+setwd("F:/4scRNA/1code/3/1GSE234527")
+
+# 获取数据文件夹下的所有样本文件列表
+
+samples <- list.files("seurat/")
+samples
+
+# 创建一个空的列表
+
+seurat_list <- list()
+
+#读取数据并创建Seurat对象
+#删除，小于200个基因表达的细胞，小于3个细胞表达的基因
+for (sample in samples) {
+  #文件路径
+  data.path <- paste0("seurat/", sample)
+
+  #读取10x数据
+  seurat_data <- Read10X(data.dir = data.path)
+
+  #创建Seurat对象
+  seurat_obj <- CreateSeuratObject(counts = seurat_data,project = sample,min.features = 200,min.cells = 3)
+
+  #添加到列表中
+  seurat_list <- append(seurat_list, seurat_obj)
+}
+
+#合并
+seurat_combined <- merge(seurat_list[[1]], 
+                         y = seurat_list[-1],
+                         add.cell.ids = samples)
+
+#将Layers融合
+pbmc = JoinLayers(seurat_combined)
+
+#####2.H5格式#####
+
+#目录
+setwd("F:/4scRNA/1code/3/2GSE199866")
+
+#获取文件名称
+fs=list.files(pattern = '.h5')
+fs
+
+#依次读入并创建Seurat对象
+sceList = lapply(fs, function(x){
+  a=Read10X_h5(x)
+  p=str_split(x,'_',simplify = T)[,1]
+  sce <- CreateSeuratObject(a,project = p ,min.features = 200,min.cells = 3)
+})
+
+#获取样本GSM号
+folders = substr(fs,1,10)
+folders
+
+#使用merge函数进行合并
+sce.big <- merge(sceList[[1]], 
+                y = sceList[-1], 
+                add.cell.ids = folders)
+
+#将Layers融合
+pbmc = JoinLayers(sce.big)
+
+#####3.R数据文件(RDS/RDATA文件)####
+
+#目录
+setwd("F:/4scRNA/1code/3/3")
+
+#读取RDATA文件
+load(file ="1pbmc.RData")
+
+#读取RDS文件
+pbmc2 = readRDS("1pbmc.rds")
+
+#####4.TXT或CSV####
+
+#目录
+setwd("F:/4scRNA/1code/3/4/GSE153935")
+
+#读入，用fread，由于矩阵很大，而且格式很混乱
+#一定要用fread，否则其他函数要很久
+pbmc <-fread("GSE153935_TLDS_AllCells.txt", sep="\t")
+#pbmc[1:5,1:5]
+
+#直接转化为行名
+pbmc <-  column_to_rownames(pbmc,"V1")
+#pbmc[1:5,1:5]
+
+#创建seurat对象
+pbmc <- CreateSeuratObject(pbmc, min.features = 300, min.cells = 3)
+
+#将Layers融合
+pbmc = JoinLayers(pbmc)
+
+
+
+
+
+#目录
+setwd("F:/4scRNA/1code/3/4/GSE165722")
+
+#获取样本位置
+fs2=list.files(pattern = '.txt')
+fs2
+fs3=list.files(pattern = '.tsv')
+fs3
+
+#获取样本名称
+folders = substr(fs2,1,10)
+folders
+
+#读入
+sceList = list()
+for (i in 1:length(fs2)) {
+  #读入
+  abc123 = as.data.frame(fread(fs2[i]))
+  abc456 = as.data.frame(fread(fs3[i]))
+  #将gene列转化为行名，基因名
+  abc456 <-  column_to_rownames(abc456,"gene")
+  #添加矩阵的列名，细胞名
+  colnames(abc456) = abc123[,1]
+  #创建seurat对象
+  sce <- CreateSeuratObject(abc456,project = folders[i],min.features = 300, min.cells = 3)
+  #依次放入list中
+  sceList[i] = sce
+}
+
+#合并
+sce.big <- merge(sceList[[1]], 
+                 y = sceList[-1], 
+                 add.cell.ids = folders)
+
+#将Layers融合
+pbmc = JoinLayers(sce.big)
+
+
+
+#添加细胞注释信息
+
+#获取细胞注释信息
+abc789 = pbmc@meta.data
+
+#导出
+write.table(data.frame(ID=rownames(abc789),abc789),file="meta.txt", sep="\t", quote=F, row.names = F,col.names = T)
+
+#读入
+meta = fread("meta.xlsx")
+
+#将第一列转化为行名
+meta <-  column_to_rownames(meta,"ID")
+
+#添加meta.data信息，细胞名的顺序必须一致
+pbmc <- AddMetaData(object = pbmc, 
+                    metadata = meta,   
+                    col.name = c("group1","Type2")) 
+
+#当不一致时，根据seurat对象的名字进行排序
+meta = meta[colnames(pbmc),]
+
+4、单细胞的质量控制QC
+
+#加载
+library(Seurat)
+library(data.table)
+library(stringr)
+library(tibble)
+library(ggplot2)
+library(patchwork)
+
+#目录
+setwd("F:/4scRNA/1code/4QC")
+
+#一定要用fread，否则其他函数要很久
+pbmc <-fread("GSE141445/data.raw.matrix.txt", sep="\t")
+ pbmc[1:5,1:5]
+
+#直接转化为行名
+pbmc <-  column_to_rownames(pbmc,"V1")
+pbmc[1:5,1:5]
+
+#创建seurat对象
+pbmc <- CreateSeuratObject(pbmc, min.features = 200, min.cells = 3)
+
+#将Layers融合
+pbmc = JoinLayers(pbmc)
+
+#查看
+table(pbmc@meta.data$orig.ident)
+
+table(str_split(colnames(pbmc),'-',simplify = T)[,2])
+#增加或修改meta.dada信息
+pbmc <- AddMetaData(object = pbmc, 
+                    metadata = str_split(colnames(pbmc),'-',simplify = T)[,2],   
+                    col.name = "orig.ident") 
+
+table(pbmc@meta.data$orig.ident)
+
+#%in% 判断前面一个向量内的元素是否在后面一个向量中，返回布尔值。
+table(pbmc@meta.data$orig.ident %in% c("1","2","3"))
+
+dim(pbmc)
+
+#提取
+pbmc = subset(pbmc,orig.ident %in% c("1","2","3"))
+
+dim(pbmc)
+
+#查看
+table(pbmc@meta.data$orig.ident)
+
+#质量控制
+#线粒体基因比例
+pbmc[["percent.mt"]] <- PercentageFeatureSet(pbmc, pattern = "^MT-")
+
+#红细胞比例
+HB.genes <- c("HBA1","HBA2","HBB","HBD","HBE1","HBG1","HBG2","HBM","HBQ1","HBZ")
+HB.genes <- CaseMatch(HB.genes, rownames(pbmc))
+pbmc[["percent.HB"]]<-PercentageFeatureSet(pbmc, features=HB.genes) 
+
+#查看相关性
+FeatureScatter(pbmc, "nCount_RNA", "percent.mt", group.by = "orig.ident")
+FeatureScatter(pbmc, "nCount_RNA", "nFeature_RNA", group.by = "orig.ident")
+
+#查看质控指标
+#设置绘图元素
+theme.set2 = theme(axis.title.x=element_blank())
+plot.featrures = c("nFeature_RNA", "nCount_RNA", "percent.mt", "percent.HB")
+group = "orig.ident"
+#质控前小提琴图
+plots = list()
+for(i in c(1:length(plot.featrures))){
+  plots[[i]] = VlnPlot(pbmc, group.by=group, pt.size = 0,
+                       features = plot.featrures[i]) + theme.set2 + NoLegend()}
+violin <- wrap_plots(plots = plots, nrow=2)  
+violin
+#保存
+ggsave("1vlnplot_before_qc.pdf", plot = violin, width = 14, height = 8) 
+dim(pbmc)
+
+#设置质控指标
+quantile(pbmc$nFeature_RNA, seq(0.01, 0.1, 0.01))
+quantile(pbmc$nFeature_RNA, seq(0.9, 1, 0.01))
+#plots[[1]] + geom_hline(yintercept = 500) + geom_hline(yintercept = 4500)
+quantile(pbmc$nCount_RNA, seq(0.01, 0.1, 0.01))
+quantile(pbmc$nCount_RNA, seq(0.9, 1, 0.01))
+#plots[[2]] + geom_hline(yintercept = 22000)
+quantile(pbmc$percent.mt, seq(0.9, 1, 0.01))
+#plots[[3]] + geom_hline(yintercept = 20)
+quantile(pbmc$percent.HB, seq(0.9, 1, 0.01))
+#plots[[4]] + geom_hline(yintercept = 1)
+
+#设置质控标准
+#基因
+minGene=300
+maxGene=10000
+#counts
+minUMI=600
+#线粒体
+pctMT=10
+#血细胞
+pctHB=1
+
+#数据质控并绘制小提琴图
+pbmc <- subset(pbmc, subset = nFeature_RNA > minGene & nFeature_RNA < maxGene &
+                 nCount_RNA > minUMI & percent.mt < pctMT & percent.HB < pctHB)
+plots = list()
+for(i in seq_along(plot.featrures)){
+  plots[[i]] = VlnPlot(pbmc, group.by=group, pt.size = 0,
+                       features = plot.featrures[i]) + theme.set2 + NoLegend()}
+violin <- wrap_plots(plots = plots, nrow=2)    
+violin
+
+#保存
+ggsave("2vlnplot_after_qc.pdf", plot = violin, width = 14, height = 8) 
+dim(pbmc)
+
+#保存
+saveRDS(pbmc,"1pbmc_qc.rds")
+
+#读取
+pbmc = readRDS("1pbmc_qc.rds")
+
+5、寻找双细胞
+
+#加载
+library(Seurat)
+library(data.table)
+library(stringr)
+library(tibble)
+library(ggplot2)
+library(patchwork)
+library(DoubletFinder)
+
+#目录
+setwd("F:/4scRNA/1code/5double")
+
+#读取
+pbmc = readRDS("F:/4scRNA/1code/4QC/1pbmc_qc.rds")
+
+#%>%（向右操作符，forward-pipe operator）是最常用的一种操作符，
+#就是把左侧准备的数据或表达式，传递给右侧的函数调用或表达式进行运行，
+#可以连续操作就像一个链条一样。
+
+#数据标准化、寻找可变特征、数据缩放
+pbmc = pbmc %>%
+  NormalizeData() %>%
+  FindVariableFeatures() %>%
+  ScaleData()
+
+#PCA、UMAP、寻找邻居、聚类
+pbmc = pbmc %>% 
+  RunPCA() %>% 
+  RunUMAP(dims = 1:30) %>%  
+  RunTSNE(dims = 1:30) %>% 
+  FindNeighbors(dims = 1:30) %>% 
+  FindClusters(resolution = 0.1)
+
+#首先获得最佳的pK值
+#pK表示领域大小
+sweep.res.list <- paramSweep(pbmc, PCs = 1:30, sct = FALSE)
+sweep.stats <- summarizeSweep(sweep.res.list, GT = FALSE)
+bcmvn <- find.pK(sweep.stats)
+pk_best = bcmvn %>% 
+  dplyr::arrange(desc(BCmetric)) %>% 
+  dplyr::pull(pK) %>% 
+  .[1] %>% as.character() %>% as.numeric()
+
+#然后估算出双细胞群中，homotypic doublets的比例
+annotations <- pbmc$seurat_clusters
+homotypic.prop <- modelHomotypic(annotations)
+print(homotypic.prop)
+
+#双细胞占比为7%左右
+nExp_poi <- round(0.07*nrow(pbmc@meta.data))        
+nExp_poi.adj <- round(nExp_poi*(1-homotypic.prop)) 
+
+# 模拟出的artificial doublet数量。不同取值对识别结果影响不大，默认为0.25
+
+pbmc <- doubletFinder(pbmc, PCs = 1:30, 
+                       pN = 0.25, pK = pk_best, nExp = nExp_poi.adj, 
+                       reuse.pANN = FALSE, sct = FALSE)
+
+#将列名改为"Double_score"和"Is_Double"
+colnames(pbmc@meta.data)
+
+colnames(pbmc@meta.data)[length(colnames(pbmc@meta.data))-1] <- "Double_score"
+colnames(pbmc@meta.data)[length(colnames(pbmc@meta.data))] <- "Is_Double"
+
+#查看DoubletFinder分析结果
+head(pbmc@meta.data[, c("Double_score", "Is_Double")])
+
+#绘制DoubletFinder分类的tsne图
+DimPlot(pbmc, reduction = "tsne", group.by = "Is_Double")
+
+#绘制双细胞分类的小提琴图
+VlnPlot(pbmc, group.by = "Is_Double", 
+        features = c("nCount_RNA", "nFeature_RNA"), 
+        pt.size = 0, ncol = 2)
+
+#过滤非单细胞数据
+#pbmc <- subset(pbmc, Is_Double == "Singlet")
+
+#保存
+saveRDS(pbmc,"2pbmc_double.rds")
+
+6、去除细胞周期的影响
+
+#加载
+library(Seurat)
+library(data.table)
+library(stringr)
+library(tibble)
+library(ggplot2)
+library(patchwork)
+library(DoubletFinder)
+
+#目录
+setwd("F:/4scRNA/1code/6CellCycle")
+
+#读取
+pbmc = readRDS("F:/4scRNA/1code/5double/2pbmc_double.rds")
+
+#细胞周期评分
+pbmc <- NormalizeData(pbmc)
+
+#获取G2M期相关基因
+g2m_genes <- cc.genes$g2m.genes
+g2m_genes <- CaseMatch(search=g2m_genes, match=rownames(pbmc))
+
+#获取S期相关基因
+s_genes <- cc.genes$s.genes    
+s_genes <- CaseMatch(search=s_genes, match=rownames(pbmc))
+
+#细胞周期阶段评分
+pbmc <- CellCycleScoring(pbmc, g2m.features=g2m_genes, s.features=s_genes)
+
+colnames(pbmc@meta.data)
+table(pbmc$Phase)
+
+#画图
+DimPlot(pbmc,group.by = "Phase",reduction = "tsne")
+
+#保存
+saveRDS(pbmc,"3pbmc_CellCycle.rds")
+
+7、标准化，高变基因，数据放缩，SCT
+
+#加载
+library(Seurat)
+library(data.table)
+library(stringr)
+library(tibble)
+library(ggplot2)
+library(patchwork)
+library(DoubletFinder)
+
+#目录
+setwd("F:/4scRNA/1code/7Normalize")
+
+#读取
+pbmc = readRDS("F:/4scRNA/1code/6CellCycle/3pbmc_CellCycle.rds")
+
+# 每个细胞最初包含相同数量的 RNA 分子的假设。
+
+# 结果存储在pbmc@assays$RNA@layers$data
+
+pbmc <- NormalizeData(pbmc, normalization.method = "LogNormalize", scale.factor = 10000)
+
+# 由于单细胞是稀疏矩阵，很多基因的表达值几乎为0
+
+# 有助于突出单细胞数据集中的生物信号
+
+# 寻找2000个高变基因
+
+pbmc <- FindVariableFeatures(pbmc, selection.method = "vst", nfeatures = 2000)
+
+# 改变每个基因的表达，使细胞间的平均表达为 0
+
+# 缩放每个基因的表达，使细胞间的方差为 1
+
+# 在下游分析中给予同等权重。
+
+# 在这里去除细胞周期的影响
+
+# 结果存储在pbmc@assays$RNA@layers$scale.data
+
+pbmc <- ScaleData(pbmc,vars.to.regress = c("S.Score", "G2M.Score"))
+#pbmc <- ScaleData(pbmc,vars.to.regress = c("S.Score", "G2M.Score"),features = rownames(pbmc))
+
+# SCT，相当于替代了上述的三个函数NormalizeData，FindVariable，ScaleData
+
+# 寻找3000个高变基因
+
+# 在常规分析中，使用少量的PC既能关注到关键的生物学差异，
+
+# 又能够不引入更多的技术差异，相当于一种保守性的做法。
+
+# 它会失去一些生物差异信息但是同时又在常规手段中比较安全。
+
+# 但SCT的归一化、标准化都做得不错，
+
+# 多输入一些PCs能提取更多的生物差异，并且兼顾不引入技术误差。
+
+# SCT认为:新增加的这1000个基因就包含了之前没有检测到的微弱的生物学差异。
+
+# 而且，即使使用全部的全部的基因去做下游分析，得到的结果也是和SCT的结果类似
+
+# 结果存储在pbmc@assays$SCT中
+
+pbmc <- SCTransform(pbmc, vars.to.regress = c("S.Score", "G2M.Score"))
+
+#默认的矩阵
+DefaultAssay(pbmc)
+DefaultAssay(pbmc) = "RNA"
+DefaultAssay(pbmc)
+
+#后续还是以SCT为例进行
+DefaultAssay(pbmc) = "SCT"
+DefaultAssay(pbmc)
+
+#保存
+saveRDS(pbmc,"4pbmc_Normalize.rds")
+
+8、PCA，降维，聚类
+
+#加载
+library(Seurat)
+library(data.table)
+library(stringr)
+library(tibble)
+library(ggplot2)
+library(patchwork)
+library(DoubletFinder)
+library(ROGUE)
+library(clustree)
+library(harmony)
+
+#目录
+setwd("F:/4scRNA/1code/8harmony")
+
+#读取
+pbmc = readRDS("F:/4scRNA/1code/7Normalize/4pbmc_Normalize.rds")
+
+#设置激活的矩阵及分组信息
+DefaultAssay(pbmc)
+DefaultAssay(pbmc) = "SCT"
+DefaultAssay(pbmc)
+
+table(Idents(pbmc))
+Idents(pbmc) = "orig.ident"
+table(Idents(pbmc))
+
+#10个变化最大的基因
+top10 <- head(VariableFeatures(pbmc), 10)
+
+#画图
+pdf(file="1.pdf",width=7,height=6)
+VariableFeaturePlot(object = pbmc)
+dev.off()
+
+pdf(file="2.pdf",width=7,height=6)
+LabelPoints(plot = VariableFeaturePlot(object = pbmc), points = top10, repel = TRUE)
+dev.off()
+
+#PCA
+pbmc <- RunPCA(pbmc, verbose = F)
+
+#主成分分析图形
+pdf(file="3.pdf",width=7,height=6)
+DimPlot(object = pbmc, reduction = "pca")
+dev.off()
+
+#绘制每个PCA成分的相关基因
+pdf(file="4.pdf",width=10,height=9)
+VizDimLoadings(object = pbmc, dims = 1:4, reduction = "pca",nfeatures = 20)
+dev.off()
+
+#主成分分析热图
+pdf(file="5.pdf",width=10,height=9)
+DimHeatmap(object = pbmc, dims = 1:4, cells = 500, balanced = TRUE,nfeatures = 30,ncol=2)
+dev.off()
+
+#选取合适的PC
+#主成分累积贡献大于90%,选择拐点
+pdf(file="6.pdf",width=7,height=6)
+ElbowPlot(pbmc, ndims = 50)
+dev.off()
+
+#确定与每个 PC 的百分比   
+pct <- pbmc [["pca"]]@stdev / sum( pbmc [["pca"]]@stdev) * 100
+pct
+
+#计算每个 PC 的累计百分比
+cumu <- cumsum(pct)
+cumu
+
+#设置PC
+pcs = 1:40
+
+#harmony
+pbmc <- RunHarmony(pbmc, group.by.vars="orig.ident", assay.use="SCT", max.iter.harmony = 20)
+
+table(pbmc@meta.data$orig.ident)
+
+#选取合适的分辨率
+#从0.1-2的resolution结果均运行一遍
+seq = seq(0.1,2,by=0.1)
+pbmc <- FindNeighbors(pbmc,  dims = pcs) 
+for (res in seq){
+  pbmc = FindClusters(pbmc, resolution = res)
+}
+
+#画图
+p1 = clustree(pbmc,prefix = "SCT_snn_res.")+coord_flip()
+p = p1+plot_layout(widths = c(3,1))
+ggsave("SCT_sun_res.png", p, width = 30, height = 14)
+
+#降维聚类
+
+# pbmc <- FindNeighbors(pbmc, reduction = "harmony",  dims = pcs) %>% FindClusters(resolution = 1)
+
+# pbmc <- RunUMAP(pbmc, reduction = "harmony",  dims = pcs) %>% RunTSNE(dims = pcs, reduction = "harmony")
+
+#降维聚类
+pbmc <- FindNeighbors(pbmc, reduction = "pca",  dims = pcs) %>% FindClusters(resolution = 1)
+pbmc <- RunUMAP(pbmc, reduction = "pca",  dims = pcs) %>% RunTSNE(dims = pcs, reduction = "pca")
+
+colnames(pbmc@meta.data)
+#画图
+pdf(file="7.pdf",width=7,height=6)
+DimPlot(pbmc, reduction = "umap", label = T)
+dev.off()
+
+pdf(file="8.pdf",width=7,height=6)
+DimPlot(pbmc,reduction = "umap",label = F,group.by = "orig.ident")
+dev.off()
+
+pdf(file="9.pdf",width=7,height=6)
+DimPlot(pbmc,reduction = "umap",label = F,group.by = "Is_Double")
+dev.off()
+
+pdf(file="10.pdf",width=7,height=6)
+DimPlot(pbmc, reduction = "tsne", label = T)
+dev.off()
+
+pdf(file="11.pdf",width=7,height=6)
+DimPlot(pbmc,reduction = "tsne",label = F,group.by = "orig.ident")
+dev.off()
+
+pdf(file="12.pdf",width=7,height=6)
+DimPlot(pbmc,reduction = "tsne",label = F,group.by = "Is_Double")
+dev.off()
+
+#保存
+saveRDS(pbmc,"5pbmc_UMPA.TSNE.rds")
+
+9、细胞注释
+
+#加载
+library(Seurat)
+library(data.table)
+library(stringr)
+library(tibble)
+library(ggplot2)
+library(patchwork)
+library(DoubletFinder)
+library(ROGUE)
+library(clustree)
+library(harmony)
+library(SingleR)
+#SingleR version 2.4.1
+
+#目录
+setwd("F:/4scRNA/1code/9SingleR")
+
+#读取
+pbmc = readRDS("F:/4scRNA/1code/8harmony/5pbmc_UMPA.TSNE.rds")
+
+#加载参考数据库
+load("ref_Human_all.RData")
+
+#获取表达矩阵
+testdata = GetAssayData(object = pbmc@assays$RNA, layer = "counts")
+#testdata = GetAssayData(object = pbmc@assays$SCT, layer = "data")
+
+#获取clusters
+clusters <- pbmc@meta.data$seurat_clusters
+
+#参考数据库的大类和小类细胞群
+table(ref_Human_all@colData@listData[["label.main"]])
+table(ref_Human_all@colData@listData[["label.fine"]])
+
+#运行singleR
+cellpred <- SingleR(test = testdata, ref = ref_Human_all, clusters = clusters, assay.type.test = "logcounts", 
+                    labels = ref_Human_all@colData@listData[["label.main"]], assay.type.ref = "logcounts")
+
+#获取每个cluster的细胞类型
+celltype = data.frame(ClusterID=rownames(cellpred), celltype=cellpred$labels, stringsAsFactors = F)
+
+#添加到seurat.metadata对象中
+pbmc@meta.data$SingleR = "NA"
+for(i in 1:nrow(celltype)){
+  pbmc@meta.data[which(pbmc$seurat_clusters == celltype$ClusterID[i]),'SingleR'] <- celltype$celltype[i]
+}
+
+#画图
+p = plotScoreHeatmap(cellpred)
+ggsave("1.pdf", p, width = 12, height = 5)
+
+p1 <- DimPlot(pbmc, group.by = "SingleR", label = T,reduction = "tsne")
+p2 <- DimPlot(pbmc, group.by = "SingleR", label = T,reduction = "umap")
+p <- p1 | p2
+ggsave("2.pdf", p, width = 12, height = 5)
+
+#保存
+saveRDS(pbmc,"6pbmc_SingleR.rds")
+
+10、注释与画图
+
+#加载
+library(Seurat)
+library(data.table)
+library(stringr)
+library(tibble)
+library(ggplot2)
+library(patchwork)
+library(DoubletFinder)
+library(ROGUE)
+library(clustree)
+library(harmony)
+library(SingleR)
+library(dplyr)
+
+#目录
+setwd("F:/4scRNA/1code/10annotation")
+
+#读取
+pbmc = readRDS("F:/4scRNA/1code/9SingleR/6pbmc_SingleR.rds")
+
+DefaultAssay(pbmc)
+#DefaultAssay(pbmc) = "RNA"
+table(Idents(pbmc))
+#Idents(pbmc) = "nCount_RNA"
+
+#寻找marker
+pbmc.markers1 <- FindAllMarkers(pbmc, only.pos = TRUE,logfc.threshold = 1,)
+write.csv(pbmc.markers1,file="markers.1.SCT.csv")
+
+DefaultAssay(pbmc) = "RNA"
+pbmc.markers2 <- FindAllMarkers(pbmc, only.pos = TRUE,logfc.threshold = 1)
+write.csv(pbmc.markers2,file="markers.2.RNA.csv")
+DefaultAssay(pbmc)
+DefaultAssay(pbmc) = "RNA"
+
+#创建marker集合
+markers <- c("PTPRC", #immune
+             "EPCAM", #epithelial
+             "MME","PECAM1") #stromal
+
+#画图
+p <- FeaturePlot(pbmc, features = markers, ncol = 3)
+ggsave("1.pdf", p, width = 15, height = 10)
+
+p <- DotPlot(pbmc, features = markers) + RotatedAxis()
+ggsave("2.pdf", p, width = 14, height = 6)
+
+p <- VlnPlot(pbmc, features = markers, stack = T, flip = T) + NoLegend()
+ggsave("3.pdf", p, width = 14, height = 6)
+
+pdf(file="4.pdf",width=7,height=6)
+DimPlot(pbmc, reduction = "umap", label = T)
+dev.off()
+
+#第一次
+#immune epithelial stromal
+pbmc$celltype.1 <- recode(pbmc@meta.data$seurat_clusters,
+                             "0" = "epithelial",
+                             "1" = "epithelial",
+                             "2" = "epithelial",
+                             "3" = "3",
+                             "4" = "stromal",
+                             "5" = "immune",
+                             "6" = "epithelial",
+                             "7" = "epithelial",
+                             "8" = "epithelial",
+                             "9" = "immune",
+                             "10" = "immune",
+                             "11" = "immune",
+                             "12" = "epithelial",
+                             "13" = "epithelial",
+                             "14" = "immune",
+                             "15" = "epithelial",
+                             "16" = "epithelial",
+                             "17" = "epithelial",
+                             "18" = "stromal",
+                             "19" = "stromal",
+                             "20" = "epithelial",
+                             "21" = "stromal",
+                             "22" = "epithelial")
+
+#查看各个细胞群的亚型
+table(pbmc@meta.data$celltype.1)
+
+#换个配色
+Biocols = c('#AB3282', '#53A85F', '#F1BB72', '#F3B1A0', '#D6E7A3', '#57C3F3', '#476D87',
+            '#E95C59', '#E59CC4','#E5D2DD' , '#23452F', '#BD956A', '#8C549C', '#585658',
+            '#9FA3A8', '#E0D4CA', '#5F3D69', '#C5DEBA', '#58A4C3', '#E4C755', '#F7F398',
+            '#AA9A59', '#E63863', '#E39A35', '#C1E6F3', '#6778AE', '#91D0BE', '#B53E2B',
+            '#712820', '#DCC1DD', '#CCE0F5',  '#CCC9E6', '#625D9E', '#68A180', '#3A6963',
+            '#968175')
+
+#画图
+p = DimPlot(pbmc, reduction = "umap", label = T,group.by = "celltype.1",cols = Biocols)
+ggsave("5.pdf", p, width = 7, height = 6)
+
+
+
+
+
+
+
+#第二次
+#Marker基因标记
+markers <- c("ACTA2", #Fibroblast
+             "PECAM1","VWF","ENG", #Endothelial
+             "CMA1","MS4A2","TPSAB1","TPSB2", #Mast
+             "AR","KRT19","KRT18","KRT8", #Luminal
+             "TP63","KRT14","KRT5", #Basal/intermediate
+             "LYZ","FCGR3A","CSF1R","CD68","CD163","CD14","UCHL1","HAVCR2", #Monolytic
+             "PDCD1","CTLA4","CD8A","SELL","PTPRC","CD4","BTLA","IL2RA","IL7R","CCR7","CD28","CD27","SLAMF1","DPP4","CD7","CD2","CD3G","CD3E","CD3D") #T
+
+#画图
+
+# p <- FeaturePlot(pbmc, features = markers, ncol = 3)
+
+# ggsave("6.pdf", p, width = 15, height = 32)
+
+p <- DotPlot(pbmc, features = markers) + RotatedAxis()
+ggsave("7.pdf", p, width = 14, height = 6)
+p <- VlnPlot(pbmc, features = markers, stack = T, flip = T) + NoLegend()
+ggsave("8.pdf", p, width = 14, height = 6)
+
+#Fibroblast  Endothelia  Mast  Luminal Basal/intermediate  Monolytic  T
+pbmc$celltype.main <- recode(pbmc@meta.data$seurat_clusters,
+                             "0" = "0",
+                             "1" = "1",
+                             "2" = "2",
+                             "3" = "Fibroblast",
+                             "4" = "Endothelia",
+                             "5" = "Mast",
+                             "6" = "6",
+                             "7" = "7",
+                             "8" = "8",
+                             "9" = "Monolytic",
+                             "10" = "T",
+                             "11" = "Mast",
+                             "12" = "12",
+                             "13" = "13",
+                             "14" = "Mast",
+                             "15" = "15",
+                             "16" = "16",
+                             "17" = "17",
+                             "18" = "Endothelia",
+                             "19" = "Endothelia",
+                             "20" = "20",
+                             "21" = "Endothelia",
+                             "22" = "22")
+
+#查看各个细胞群的亚型
+table(pbmc@meta.data$celltype.main)
+#画图
+p = DimPlot(pbmc, reduction = "umap", label = T,group.by = "celltype.main")
+ggsave("9.pdf", p, width = 7, height = 6)
+
+p1 = DimPlot(pbmc, reduction = "umap", label = T,group.by = "celltype.main")
+p2 = DimPlot(pbmc, reduction = "umap", label = T,group.by = "celltype.1")
+ggsave("10.pdf", p1|p2, width = 15, height = 6)
+
+
+
+
+
+
+
+#第三次
+#Fibroblast  Endothelia  Mast  Luminal Basal/intermediate  Monolytic  T
+pbmc$celltype.main <- recode(pbmc@meta.data$seurat_clusters,
+                             "0" = "Luminal",
+                             "1" = "Luminal",
+                             "2" = "Luminal",
+                             "3" = "Fibroblast",
+                             "4" = "Endothelia",
+                             "5" = "Mast",
+                             "6" = "Luminal",
+                             "7" = "Luminal",
+                             "8" = "Luminal",
+                             "9" = "Monolytic",
+                             "10" = "T",
+                             "11" = "Mast",
+                             "12" = "Luminal",
+                             "13" = "Luminal",
+                             "14" = "Mast",
+                             "15" = "Luminal",
+                             "16" = "Luminal",
+                             "17" = "Luminal",
+                             "18" = "Endothelia",
+                             "19" = "Endothelia",
+                             "20" = "Basal/intermediate",
+                             "21" = "Endothelia",
+                             "22" = "Luminal")
+
+#查看各个细胞群的亚型
+table(pbmc@meta.data$celltype.main)
+
+#画图
+p = DimPlot(pbmc, reduction = "umap", label = T,group.by = "celltype.main")
+ggsave("11.pdf", p, width = 7, height = 6)
+
+p1 = DimPlot(pbmc, reduction = "umap", label = T,group.by = "celltype.main")
+p2 = DimPlot(pbmc, reduction = "umap", label = T,group.by = "celltype.1")
+ggsave("12.pdf", p1|p2, width = 15, height = 6)
+
+p1 = DimPlot(pbmc, reduction = "tsne", label = T,group.by = "celltype.main")
+p2 = DimPlot(pbmc, reduction = "tsne", label = T,group.by = "celltype.1")
+ggsave("13.pdf", p1|p2, width = 15, height = 6)
+
+
+
+
+
+#第四次
+#Marker基因标记
+markers <- c("ACTA2", #Fibroblast
+             "PECAM1","VWF","ENG", #Endothelial
+             "MS4A2","TPSAB1","TPSB2", #Mast
+             "AR","KRT19","KRT18","KRT8", #Luminal
+             "TP63","KRT14","KRT5", #Basal/intermediate
+             "LYZ","FCGR3A","CSF1R","CD68","CD163","CD14", #Monolytic
+             "DPP4","CD7","CD2","CD3G","CD3E","CD3D") #T
+
+#画图
+p <- DotPlot(pbmc, features = markers,group.by = "celltype.main") + RotatedAxis()
+ggsave("14.pdf", p, width = 14, height = 6)
+
+#查看各个细胞群的亚型
+table(pbmc@meta.data$celltype.main)
+
+
+
+
+
+
+
+
+
+#分组
+table(Idents(pbmc))
+Idents(pbmc) = "celltype.main"
+table(Idents(pbmc))
+
+#矩阵
+DefaultAssay(pbmc)
+
+#寻找每个细胞类型的markers
+pbmc.markers3 <- FindAllMarkers(pbmc, only.pos = TRUE,logfc.threshold = 1,min.pct = 0.3)
+write.csv(pbmc.markers3,file="markers.celltype.RNA.csv")
+
+#提取前10的marker
+top10 <- pbmc.markers3 %>% group_by(cluster) %>% top_n(n = 10, wt = avg_log2FC)
+
+#对这些基因进行scaledata
+markers = as.data.frame(top10[,"gene"])
+pbmc <- ScaleData(pbmc, features = as.character(unique(markers$gene)))
+
+#画图
+p = DoHeatmap(pbmc,
+          features = as.character(unique(markers$gene)),
+          group.by = "celltype.main")
+ggsave("15.pdf", p, width = 10, height = 9)
+
+#每个细胞亚群抽最少的细胞类型
+allCells = names(Idents(pbmc))
+allType = levels(Idents(pbmc))
+choose_Cells = unlist(lapply(allType, function(x){
+  cgCells = allCells[Idents(pbmc)== x ]
+  cg=sample(cgCells,min(table(pbmc@meta.data$celltype.main)))
+  cg
+}))
+
+#提取
+cg_sce = pbmc[, allCells %in% choose_Cells]
+table(Idents(cg_sce))
+
+#画图
+p = DoHeatmap(cg_sce,
+              features = as.character(unique(markers$gene)),
+              group.by = "celltype.main")
+ggsave("16.pdf", p, width = 10, height = 9)
+
+
+
+#堆叠柱状图
+cell.prop<-as.data.frame(prop.table(table(pbmc@meta.data$celltype.main, pbmc@meta.data$orig.ident)))
+colnames(cell.prop)<-c("cluster","group","proportion")
+
+p = ggplot(cell.prop,aes(group,proportion,fill=cluster))+
+  geom_bar(stat="identity",position="fill")+
+  ggtitle("")+
+  theme_bw()+
+  theme(axis.ticks.length=unit(0.5,'cm'))+
+  guides(fill=guide_legend(title=NULL))
+ggsave("17.pdf", p, width = 10, height = 9)
+
+#保存
+saveRDS(pbmc,"7pbmc_celltype.rds")
+
+#提取细胞类型进行细分亚群定义
+pbmc.T = pbmc[, Idents(pbmc) %in% c("T")]
